@@ -1,39 +1,58 @@
 # IXtalker Desktop
 
-Primeira etapa de um assistente open source para reuniões. Aplicativo Electron com React e TypeScript, voltado inicialmente ao Windows.
+Assistente open source para reuniões, com Electron, React e TypeScript. A versão inicial é voltada ao Windows.
+
+## Funcionamento
+
+O aplicativo recebe áudio em memória, envia pequenos segmentos ao whisper.cpp local para transcrição e usa o Ollama local para sugerir respostas. Ao encerrar, o usuário pode exportar um documento Markdown com resumo, transcrição e a última dica. O aplicativo não cria arquivos de áudio ou vídeo. Sem exportação, as anotações permanecem apenas na memória e se perdem ao fechar o aplicativo ou iniciar outra sessão.
 
 ## Executar
 
-Instale o Node.js 22.12 ou superior. No terminal, dentro desta pasta
+Instale Node.js 22.12 ou superior e execute na pasta do projeto
 
 ```powershell
 npm ci
 npm start
 ```
 
-A instalação do Electron precisa acessar a internet para baixar seu binário. O comando de início compila a interface e abre o aplicativo.
+A instalação do Electron precisa acessar a internet para baixar seu binário.
 
-## Testar
+## Preparar os modelos locais
 
-1. Clique em **Iniciar acompanhamento**.
-2. O aplicativo mostra um lembrete privado durante a contagem de 3 segundos. É possível cancelar nesse período.
-3. Ao zerar, o painel flutuante abre e solicita acesso ao microfone pelo sistema operacional.
-4. No painel, clique em **Adicionar áudio do sistema** para tentar capturar o áudio de saída no Windows.
-5. Use **Pausar** no painel ou controle a sessão pela janela principal. Encerre pela janela principal.
-6. Abra a pasta de gravações pela janela principal para conferir os arquivos WebM.
+1. Instale e compile o [whisper.cpp](https://github.com/ggml-org/whisper.cpp), baixe um modelo multilíngue e inicie o servidor HTTP na porta 8080.
 
-Ctrl + Shift + Espaço mostra ou oculta o painel flutuante. Se o atalho já estiver em uso, o registro pode falhar.
+```powershell
+.\build\bin\whisper-server.exe -m models\ggml-small.bin --host 127.0.0.1 --port 8080
+```
 
-O lembrete não exige confirmação e a captura começa automaticamente após a contagem. Cabe ao usuário obter a autorização dos participantes antes de iniciar e cumprir as regras aplicáveis.
+O caminho do executável depende da compilação. O servidor deve expor `POST /inference` com resposta JSON.
+
+2. Instale o [Ollama](https://ollama.com/), baixe um modelo e mantenha o serviço ativo na porta 11434.
+
+```powershell
+ollama pull gemma3:4b
+ollama serve
+```
+
+Se o serviço já estiver iniciado, não é necessário executar `ollama serve` novamente. Para usar outro modelo, defina `$env:IXTALKER_MODEL` antes de iniciar o aplicativo.
+
+## Usar
+
+1. Obtenha a autorização dos participantes. Ao clicar em **Iniciar acompanhamento**, o aplicativo mostra um lembrete privado por 3 segundos e começa automaticamente.
+2. Permita o microfone quando solicitado pelo sistema. No painel flutuante, use **Adicionar áudio do sistema** para incluir a saída de áudio do Windows.
+3. A transcrição aparece na janela principal e as dicas no painel flutuante. Use **Pausar**, **Retomar** ou **Encerrar** para controlar a sessão.
+4. Após encerrar, clique em **Exportar** e escolha onde salvar o documento Markdown.
+
+Ctrl + Shift + Espaço mostra ou oculta o painel. O atalho pode falhar se estiver ocupado.
 
 ## Privacidade e limitações
 
-- As gravações são gravadas na pasta de dados do aplicativo no dispositivo. O áudio é salvo em segmentos de pausa/retomada.
-- O painel solicita proteção contra captura de conteúdo no Windows. A eficácia depende da versão do Windows e do aplicativo de compartilhamento. Teste no ambiente real.
-- O áudio do sistema depende do suporte do Electron e do Windows. A captura de vídeo exigida pela API não é salva nem processada.
-- As permissões do sistema operacional continuam necessárias.
-- Transcrição, separação de vozes, nomes contextuais, IA, histórico pesquisável e instalador ainda não foram implementados.
-- Não há envio de áudio a serviços externos nesta versão.
+- O IXtalker mantém os segmentos de áudio em memória e os envia somente ao whisper.cpp em `127.0.0.1:8080`. As políticas de arquivos temporários do servidor Whisper dependem da sua instalação.
+- O texto é enviado ao Ollama em `127.0.0.1:11434` para sugestões e resumo. Verifique a configuração dos serviços locais antes de usar conteúdo sensível.
+- O aplicativo não salva áudio ou vídeo. A exportação salva somente texto no caminho escolhido.
+- O painel solicita proteção contra captura de conteúdo no Windows. A compatibilidade depende do sistema e do aplicativo de compartilhamento.
+- O áudio do sistema depende do suporte do Electron e do Windows. A API exige uma faixa de vídeo, que não é salva nem processada.
+- A transcrição usa segmentos de aproximadamente 6 segundos. Separação de vozes e associação contextual de nomes ainda não foram implementadas.
 
 ## Desenvolvimento
 
@@ -42,13 +61,13 @@ npm run typecheck
 npm test
 ```
 
-- `src/main/` contém o processo principal, a máquina de estados e o preload.
-- `src/renderer/` contém a interface React e a captura de áudio.
-- `tests/` contém testes da máquina de estados.
+- `src/main/` contém o processo principal, a integração com modelos e o preload.
+- `src/renderer/` contém a interface e o processamento temporário de áudio.
+- `tests/` contém testes automatizados.
 - `dist/` é gerado durante a compilação.
-
-Licença MIT. Consulte `LICENSE`.
 
 ## Identidade visual
 
 Logo, ícone PNG e ícone Windows ICO em `assets/branding/`. A cor principal é laranja (#FF7417), com branco e tons neutros escuros.
+
+Licença MIT. Consulte `LICENSE`.

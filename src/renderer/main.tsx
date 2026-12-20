@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import type {Action,Session} from './types';
-import {recordStream,type Recording} from './recording';
+import type {Action,Session,Notes} from './types';
+import {listen,type LiveAudio} from './recording';
 import './style.css';
 import brandIcon from '../../assets/branding/ixtalker-icon.png';
 import brandLogo from '../../assets/branding/ixtalker-logo.png';
@@ -29,32 +29,40 @@ function App(){
  const [error,setError]=useState('');
  const [micState,setMicState]=useState('Aguardando');
  const [systemState,setSystemState]=useState('Desligado');
- const system=useRef<Recording|null>(null);
+ const system=useRef<LiveAudio|null>(null);
+ const [notes,setNotes]=useState<Notes>({lines:[],tip:'',error:''});
+ const [saving,setSaving]=useState(false);
  const active=useRef<Session>(empty);
  useEffect(()=>{void window.contexto.get().then(setS);return window.contexto.subscribe(setS)},[]);
  useEffect(()=>{active.current=s},[s]);
+ useEffect(()=>{void window.contexto.notes().then(setNotes);return window.contexto.subscribeNotes(setNotes)},[]);
  useEffect(()=>{
   if(!isOverlay||s.status!=='active'||!s.id)return;
-  let cancelled=false, recording:Recording|null=null;
+  let cancelled=false, recording:LiveAudio|null=null;
   const id=s.id;
   setMicState('Conectando');
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false})
    .then(stream=>{if(cancelled){stream.getTracks().forEach(t=>t.stop());return}
-    try{recording=recordStream(stream,id,'mic',setError);setMicState('Gravando')}
+    try{recording=listen(stream,id,'mic',setError);setMicState('Acompanhando')}
     catch(e){stream.getTracks().forEach(t=>t.stop());throw e}
    }).catch(e=>{if(!cancelled){setMicState('Indisponível');setError('Microfone: '+(e instanceof Error?e.message:'acesso negado'))}});
-  return ()=>{cancelled=true;recording?.stop();system.current?.stop();system.current=null;setSystemState('Desligado');setMicState('Pausado')};
+  return ()=>{
+   cancelled=true;
+   const sys=system.current;system.current=null;
+   void Promise.all([recording?.stop(),sys?.stop()]).then(()=>window.contexto.drained(id)).catch(()=>window.contexto.drained(id));
+   setSystemState('Desligado');setMicState('Pausado');
+  };
  },[s.status,s.id]);
  async function action(a:Action){try{setError('');setS(await window.contexto.action(a))}catch(e){setError(String(e))}}
  async function toggleSystem(){
-  if(system.current){system.current.stop();system.current=null;setSystemState('Desligado');return}
+  if(system.current){void system.current.stop();system.current=null;setSystemState('Desligado');return}
   if(!s.id||s.status!=='active')return;
   try{
    const id=s.id;
    const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
    if(active.current.status!=='active'||active.current.id!==id){stream.getTracks().forEach(t=>t.stop());return}
    if(!stream.getAudioTracks().length){stream.getTracks().forEach(t=>t.stop());throw Error('Áudio do sistema indisponível.')}
-   try{system.current=recordStream(stream,id,'system',setError);setSystemState('Gravando')}catch(e){stream.getTracks().forEach(t=>t.stop());throw e};
+   try{system.current=listen(stream,id,'system',setError);setSystemState('Acompanhando')}catch(e){stream.getTracks().forEach(t=>t.stop());throw e};
   }catch(e){setError('Áudio do sistema: '+(e instanceof Error?e.message:String(e)))}
  }
  if(isOverlay)return <div className="overlay">
@@ -64,7 +72,8 @@ function App(){
   <div className="track"><Icon name="mic"/><span>Microfone</span><b>{micState}</b></div>
   <div className="track"><Icon name="monitor"/><span>Sistema</span><b>{systemState}</b></div>
   <button className="secondary full" onClick={()=>void toggleSystem()}>{system.current?'Desligar áudio do sistema':'Adicionar áudio do sistema'}</button>
-  {error&&<p className="error">{error}</p>}
+  {notes.tip&&<div className="tip"><b>Dica de resposta</b><p>{notes.tip}</p></div>}
+  {(error||notes.error)&&<p className="error">{error||notes.error}</p>}
   <button className="secondary full" onClick={()=>void action('pause')}><Icon name="pause" size={16}/> Pausar</button>
   </div>
  </div>;
@@ -82,12 +91,12 @@ function App(){
     <div className="hero-top"><div className="hero-icon"><img src={brandIcon} alt=""/></div><span className="status"><i className={s.status==='active'?'on':''}/>{statusText}</span></div>
     {s.status==='countdown'?<>
       <h2>Começando em {s.remaining}s</h2>
-      <p>Se possível, avise os participantes e pergunte se todos concordam com a gravação ou transcrição.</p>
+      <p>Se possível, avise os participantes e pergunte se todos concordam com a transcrição.</p>
       <div className="progress"><div className={'count count-'+s.remaining}/></div>
       <button className="secondary" onClick={()=>void action('cancel')}>Cancelar</button>
     </>:<>
       <h2>{s.status==='active'?'Reunião em andamento':s.status==='paused'?'Acompanhamento pausado':'Iniciar acompanhamento'}</h2>
-      <p>O áudio será gravado neste computador. Um lembrete privado aparece por 3 segundos antes do início.</p>
+      <p>O áudio será processado temporariamente para gerar a transcrição e as dicas. Um lembrete privado aparece por 3 segundos.</p>
       <div className="buttons">
        {s.status==='idle'&&<button className="primary" onClick={()=>void action('start')}><Icon name="play" size={17}/> Iniciar acompanhamento</button>}
        {s.status==='active'&&<button className="secondary" onClick={()=>void action('pause')}><Icon name="pause" size={17}/> Pausar</button>}
@@ -96,13 +105,21 @@ function App(){
       </div>
     </>}
    </section>
-   {error&&<p className="error">{error}</p>}
+   {(error||notes.error)&&<p className="error">{error||notes.error}</p>}
    <div className="cards">
     <section className="card"><div className="card-icon"><Icon name="mic"/></div><h3>Áudio da reunião</h3><p>Microfone ao iniciar. No painel flutuante, adicione o áudio do sistema no Windows.</p></section>
     <section className="card"><div className="card-icon"><Icon name="people"/></div><h3>Participantes</h3><p>Separação de vozes e nomes por contexto estão previstas para a próxima etapa.</p></section>
-    <section className="card"><div className="card-icon"><Icon name="spark"/></div><h3>Assistência por IA</h3><p>Transcrição e sugestões durante a reunião serão conectadas em seguida.</p></section>
+    <section className="card"><div className="card-icon"><Icon name="spark"/></div><h3>Assistência por IA</h3><p>Dicas de resposta geradas a partir da transcrição com o Ollama local.</p></section>
    </div>
-   <div className="bottom"><div><b>Gravações locais</b><span>Arquivos WebM salvos neste dispositivo.</span></div><button className="secondary" onClick={()=>void window.contexto.openRecordings()}><Icon name="folder" size={17}/> Abrir pasta</button></div>
+   <section className="card notes"><h3>Transcrição ao vivo</h3>
+    {notes.lines.length ? notes.lines.map((l,i)=><p key={i}><b>{l.time} · {l.source==='mic'?'Microfone':'Sistema'}</b> {l.text}</p>) : <p>A transcrição aparecerá aqui quando o Whisper estiver conectado.</p>}
+    {notes.tip&&<div className="tip"><b>Dica de resposta</b><p>{notes.tip}</p></div>}
+   </section>
+   <div className="bottom"><div><b>Documento da reunião</b><span>Resumo e transcrição em Markdown. O áudio não é salvo pelo aplicativo.</span></div>
+    <button className="secondary" disabled={s.status!=='idle'||!notes.lines.length||saving} onClick={()=>{
+      setSaving(true);setError('');void window.contexto.export().catch(e=>setError(String(e))).finally(()=>setSaving(false));
+    }}><Icon name="folder" size={17}/> {saving?'Preparando…':'Exportar'}</button>
+   </div>
    <p className="hint">Ctrl + Shift + Espaço alterna o painel flutuante.</p>
   </div></main>
  </div>
