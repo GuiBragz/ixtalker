@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import type {Action,Session,Notes} from './types';
+import type {Action,Session,Notes,Meeting} from './types';
+import {MeetingView} from './MeetingView';
 import {listen,type LiveAudio} from './recording';
 import './style.css';
 import brandIcon from '../../assets/branding/ixtalker-icon.png';
@@ -31,11 +32,18 @@ function App(){
  const [systemState,setSystemState]=useState('Desligado');
  const system=useRef<LiveAudio|null>(null);
  const [notes,setNotes]=useState<Notes>({lines:[],tip:'',error:''});
- const [saving,setSaving]=useState(false);
+ const [meetings,setMeetings]=useState<Meeting[]>([]);
+ const [selected,setSelected]=useState<Meeting|null>(null);
  const active=useRef<Session>(empty);
  useEffect(()=>{void window.contexto.get().then(setS);return window.contexto.subscribe(setS)},[]);
  useEffect(()=>{active.current=s},[s]);
  useEffect(()=>{void window.contexto.notes().then(setNotes);return window.contexto.subscribeNotes(setNotes)},[]);
+ useEffect(()=>{if(!isOverlay)void window.contexto.history().then(setMeetings).catch(e=>setError(String(e)))},[]);
+ useEffect(()=>{
+  if(!isOverlay&&notes.completedId)void window.contexto.history().then(list=>{
+   setMeetings(list);setSelected(list.find(m=>m.id===notes.completedId)||null);
+  }).catch(e=>setError(String(e)));
+ },[notes.completedId]);
  useEffect(()=>{
   if(!isOverlay||s.status!=='active'||!s.id)return;
   let cancelled=false, recording:LiveAudio|null=null;
@@ -77,6 +85,9 @@ function App(){
   <button className="secondary full" onClick={()=>void action('pause')}><Icon name="pause" size={16}/> Pausar</button>
   </div>
  </div>;
+ if(selected&&!isOverlay)return <MeetingView key={selected.id} meeting={selected} onBack={()=>setSelected(null)} onUpdate={m=>{
+  setSelected(m);setMeetings(list=>list.map(x=>x.id===m.id?m:x));
+ }}/>;
  const statusText={idle:'Pronto para iniciar',countdown:'Iniciando',active:'Em acompanhamento',paused:'Pausado'}[s.status];
  return <div className="layout">
   <aside><Brand logo/><div className="side-label">ESPAÇO DE TRABALHO</div>
@@ -96,9 +107,9 @@ function App(){
       <button className="secondary" onClick={()=>void action('cancel')}>Cancelar</button>
     </>:<>
       <h2>{s.status==='active'?'Reunião em andamento':s.status==='paused'?'Acompanhamento pausado':'Iniciar acompanhamento'}</h2>
-      <p>O áudio será processado temporariamente para gerar a transcrição e as dicas. Um lembrete privado aparece por 3 segundos.</p>
+      <p>As anotações e a transcrição serão salvas como texto ao encerrar. O áudio permanece temporariamente em memória.</p>
       <div className="buttons">
-       {s.status==='idle'&&<button className="primary" onClick={()=>void action('start')}><Icon name="play" size={17}/> Iniciar acompanhamento</button>}
+       {s.status==='idle'&&<button className="primary" disabled={notes.finishing} onClick={()=>void action('start')}><Icon name="play" size={17}/> Iniciar acompanhamento</button>}
        {s.status==='active'&&<button className="secondary" onClick={()=>void action('pause')}><Icon name="pause" size={17}/> Pausar</button>}
        {s.status==='paused'&&<button className="primary" onClick={()=>void action('resume')}><Icon name="play" size={17}/> Retomar</button>}
        {(s.status==='active'||s.status==='paused')&&<button className="secondary" onClick={()=>void action('stop')}><Icon name="stop" size={17}/> Encerrar</button>}
@@ -111,15 +122,12 @@ function App(){
     <section className="card"><div className="card-icon"><Icon name="people"/></div><h3>Participantes</h3><p>Separação de vozes e nomes por contexto estão previstas para a próxima etapa.</p></section>
     <section className="card"><div className="card-icon"><Icon name="spark"/></div><h3>Assistência por IA</h3><p>Dicas de resposta geradas a partir da transcrição com o Ollama local.</p></section>
    </div>
-   <section className="card notes"><h3>Transcrição ao vivo</h3>
-    {notes.lines.length ? notes.lines.map((l,i)=><p key={i}><b>{l.time} · {l.source==='mic'?'Microfone':'Sistema'}</b> {l.text}</p>) : <p>A transcrição aparecerá aqui quando o Whisper estiver conectado.</p>}
-    {notes.tip&&<div className="tip"><b>Dica de resposta</b><p>{notes.tip}</p></div>}
+   {notes.finishing&&<p className="hint">Salvando transcrição e preparando resumo…</p>}
+   <section className="history-list"><h2>Reuniões salvas</h2>
+    {meetings.length ? meetings.map(m=><button className="meeting-row" key={m.id} onClick={()=>setSelected(m)}>
+      <span><b>{m.title}</b><small>{new Date(m.date).toLocaleString('pt-BR')}</small></span><span>→</span>
+    </button>) : <p className="hint">As reuniões encerradas aparecerão aqui.</p>}
    </section>
-   <div className="bottom"><div><b>Documento da reunião</b><span>Resumo e transcrição em Markdown. O áudio não é salvo pelo aplicativo.</span></div>
-    <button className="secondary" disabled={s.status!=='idle'||!notes.lines.length||saving} onClick={()=>{
-      setSaving(true);setError('');void window.contexto.export().catch(e=>setError(String(e))).finally(()=>setSaving(false));
-    }}><Icon name="folder" size={17}/> {saving?'Preparando…':'Exportar'}</button>
-   </div>
    <p className="hint">Ctrl + Shift + Espaço alterna o painel flutuante.</p>
   </div></main>
  </div>

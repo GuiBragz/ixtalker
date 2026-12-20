@@ -1,6 +1,6 @@
 import {contextBridge,ipcRenderer} from 'electron';
 import type {Session} from './session.cjs';
-import type {Notes} from './assistant.cjs';
+import type {Notes,Meeting} from './assistant.cjs';
 contextBridge.exposeInMainWorld('contexto',{
  get:()=>ipcRenderer.invoke('session:get'),
  action:(action:string)=>ipcRenderer.invoke('session:action',action),
@@ -9,5 +9,8 @@ contextBridge.exposeInMainWorld('contexto',{
  subscribeNotes:(fn:(n:Notes)=>void)=>{const listener=(_e:Electron.IpcRendererEvent,n:Notes)=>fn(n);ipcRenderer.on('notes:changed',listener);return ()=>ipcRenderer.removeListener('notes:changed',listener)},
  transcribe:(id:string,track:string,bytes:ArrayBuffer)=>ipcRenderer.invoke('audio:transcribe',id,track,bytes),
  drained:(id:string)=>ipcRenderer.invoke('audio:drained',id),
- export:()=>ipcRenderer.invoke('notes:export')
+ history:()=>ipcRenderer.invoke('history:list'),
+ regenerate:(id:string)=>ipcRenderer.invoke('history:regenerate',id),
+ ask:(id:string,q:string)=>ipcRenderer.invoke('history:ask',id,q),
+ export:(id:string)=>ipcRenderer.invoke('history:export',id)
 });
